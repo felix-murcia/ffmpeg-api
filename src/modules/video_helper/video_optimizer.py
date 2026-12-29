@@ -138,10 +138,7 @@ class VideoOptimizer:
         """Build FFmpeg command with GPU acceleration."""
         cmd = [
             "ffmpeg",
-            "-hwaccel",
-            "cuda",
-            "-hwaccel_output_format",
-            "cuda",
+            
             "-i",
             input_file,
             "-map",
@@ -214,7 +211,9 @@ class VideoOptimizer:
                 "-disposition:a:0",
                 "default",
                 "-f",
-                "matroska",
+                "mp4",
+                "-movflags",
+                "+faststart",
                 "-y",
                 output_file,
             ]

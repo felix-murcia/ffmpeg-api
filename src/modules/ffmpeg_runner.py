@@ -64,7 +64,7 @@ def build_ffmpeg_command(input_path, output_path, gpu_config, audio_strategy='aa
     
     cmd = [
         "ffmpeg",
-        "-hwaccel", "cuda",
+        
         "-i", input_path,
         "-map", "0:v:0",                    # Solo el primer video
         "-map", "0:a?",                     # Todos los audios
@@ -108,10 +108,10 @@ def build_ffmpeg_command(input_path, output_path, gpu_config, audio_strategy='aa
     else:
         cmd.extend(["-c:a", "aac", "-b:a", "128k", "-ac", "2", "-ar", "48000"])
     
-    # Subtítulos: copiar sin modificar
+    # Contenedor final: Universal MP4 con zero-buffering headers
     cmd.extend([
-        "-c:s", "copy",
-        "-f", "matroska",
+        "-f", "mp4",
+        "-movflags", "+faststart",
         "-y",
         output_path
     ])
@@ -191,34 +191,44 @@ def run_ffmpeg(process_id, cmd):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 universal_newlines=True,
-                bufsize=1
+                bufsize=1,
+                encoding='utf-8',
+                errors='replace'
             )
             
             process_info["pid"] = proc.pid
             stderr_lines = []
             
             def read_stderr():
-                for line in iter(proc.stderr.readline, ''):
-                    line = line.strip()
-                    if line:
-                        stderr_lines.append(line)
-                        if "logs" not in process_info:
-                            process_info["logs"] = []
-                        process_info["logs"].append(line)
-                        if len(process_info["logs"]) > 100:
-                            process_info["logs"] = process_info["logs"][-100:]
-                        
-                        # Calcular progreso
-                        if total_duration and "time=" in line:
-                            try:
-                                match = re.search(r'time=(\d{2}):(\d{2}):(\d{2})\.', line)
-                                if match:
-                                    h, m, s = int(match.group(1)), int(match.group(2)), int(match.group(3))
-                                    current = h * 3600 + m * 60 + s
-                                    progress = (current / total_duration) * 100
-                                    process_info["progress"] = min(100, progress)
-                            except:
-                                pass
+                try:
+                    for line in iter(proc.stderr.readline, ''):
+                        line = line.strip()
+                        if line:
+                            stderr_lines.append(line)
+                            if "logs" not in process_info:
+                                process_info["logs"] = []
+                            process_info["logs"].append(line)
+                            if len(process_info["logs"]) > 100:
+                                process_info["logs"] = process_info["logs"][-100:]
+                            
+                            # Calcular progreso
+                            if total_duration and "time=" in line:
+                                try:
+                                    match = re.search(r'time=(\d{2}):(\d{2}):(\d{2})\.', line)
+                                    if match:
+                                        h, m, s = int(match.group(1)), int(match.group(2)), int(match.group(3))
+                                        current = h * 3600 + m * 60 + s
+                                        progress = (current / total_duration) * 100
+                                        process_info["progress"] = min(100, progress)
+                                except:
+                                    pass
+                except Exception as e:
+                    logger.error(f"[{process_id}] ❌ Error crítico en thread read_stderr: {e}")
+                    import traceback
+                    logger.error(traceback.format_exc())
+                    process_info["status"] = "error"
+                    process_info["error"] = f"Thread exception: {str(e)}"
+                    save_status("error", error=f"Thread exception: {str(e)}")
             
             stderr_thread = threading.Thread(target=read_stderr)
             stderr_thread.daemon = True
